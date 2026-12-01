@@ -118,10 +118,11 @@ input[type=range]{width:100%;accent-color:var(--hi);margin:0}
     <div id="params"></div>
     <details open><summary>Exportación</summary><div class="sec">
       <div class="row"><div class="lab"><label for="expRes">Resolución de exportación</label></div>
-        <select id="expRes"><option>512</option><option>1024</option><option selected>2048</option><option>4096</option></select></div>
+        <select id="expRes"><option>512</option><option>1024</option><option selected>2048</option><option>4096</option><option value="8192">8192 (8K)</option></select></div>
       <div class="row"><div class="lab"><label for="normFmt">Formato del normal</label></div>
         <select id="normFmt"><option value="gl" selected>OpenGL (Y+) · Blender, Unity, three.js</option><option value="dx">DirectX (Y−) · Unreal, Substance DX</option></select></div>
-      <p class="note">El .zip incluye albedo, normal, altura, rugosidad, metálico, AO, emisivo, ORM empaquetado (R=AO, G=rugosidad, B=metálico) y un JSON con los parámetros. Las texturas repiten sin costuras.</p>
+      <p class="note">El .zip incluye albedo, normal, altura (16 bits), rugosidad, metálico, AO, emisivo y ORM (R=AO, G=rugosidad, B=metálico), un material glTF, un script de importación para Cinema 4D y un JSON con los parámetros. Archivos: <code>hard_surface_tex_SEMILLA_mapa.png</code>.</p>
+      <p class="note">8K tarda alrededor de un minuto y usa unos 2 GB de memoria; funciona en Chrome, Edge o Firefox de escritorio.</p>
     </div></details>
   </aside>
 
@@ -200,6 +201,17 @@ const PARAMS=[
   {s:'Detalles',k:'engrave',l:'Líneas grabadas',min:0,max:1,st:0.01},
   {s:'Detalles',k:'lights',l:'Luces emisivas',min:0,max:1,st:0.01},
   {s:'Detalles',k:'lightColor',l:'Color de luz',t:'color'},
+  {s:'Secundarios',k:'detailScale',l:'Escala de detalle',min:0.5,max:1.6,st:0.05},
+  {s:'Secundarios',k:'hatches',l:'Escotillas circulares',min:0,max:1,st:0.01},
+  {s:'Secundarios',k:'handles',l:'Asas empotradas',min:0,max:1,st:0.01},
+  {s:'Secundarios',k:'greebles',l:'Greebles (módulos)',min:0,max:1,st:0.01},
+  {s:'Secundarios',k:'pipes',l:'Conductos y abrazaderas',min:0,max:1,st:0.01},
+  {s:'Secundarios',k:'seamBolts',l:'Tornillería en bordes',min:0,max:1,st:0.01},
+  {s:'Secundarios',k:'microText',l:'Microtexto y placas',min:0,max:1,st:0.01},
+  {s:'Secundarios',k:'drips',l:'Regueros de suciedad',min:0,max:1,st:0.01},
+  {s:'Secundarios',k:'primer',l:'Imprimación bajo la pintura',min:0,max:1,st:0.01},
+  {s:'Secundarios',k:'primerColor',l:'Imprimación',t:'color'},
+  {s:'Secundarios',k:'micro',l:'Micro relieve',min:0,max:1,st:0.01},
   {s:'Superficie',k:'rough',l:'Rugosidad',min:0.02,max:1,st:0.01},
   {s:'Superficie',k:'roughVar',l:'Variación de rugosidad',min:0,max:1,st:0.01},
   {s:'Superficie',k:'accentRough',l:'Rugosidad de acentos (±)',min:-0.4,max:0.4,st:0.01},
@@ -215,21 +227,22 @@ const PARAMS=[
   {s:'Relieve',k:'soft',l:'Suavizado de altura',min:0,max:1,st:0.01},
   {s:'Relieve',k:'aoStr',l:'Oclusión ambiental',min:0,max:1,st:0.01},
 ];
-const SECTIONS=['Estructura','Color','Detalles','Superficie','Relieve'];
+const SECTIONS=['Estructura','Color','Detalles','Secundarios','Superficie','Relieve'];
 const DEFAULTS={tiles:2,depth:5,minSize:0.04,leaf:0.22,irregular:0.6,seam:3,seamDepth:0.7,bevel:3,chamfer:0.25,levelVar:0.5,insets:0.3,
   base:'#5d5e60',base2:'#4f5052',hazardColor:'#e6b422',accent1:'#e8631c',accent2:'#d9541a',accent3:'#2b2b2c',base2Mix:0.3,accentAmt:0.12,colorJitter:0.05,
   grilles:0.35,perf:0.2,hazard:0.1,rivets:0.4,decals:0.45,engrave:0.4,lights:0,lightColor:'#3fe0ff',
   rough:0.55,roughVar:0.4,accentRough:-0.08,metal:0.1,wear:0.25,wearColor:'#9c9d9b',dirt:0.2,dirtColor:'#3a342c',speckles:0.4,scratches:0.15,grain:0.3,
-  normal:1.4,soft:0.35,aoStr:0.7};
+  normal:1.4,soft:0.35,aoStr:0.7,
+  detailScale:1,hatches:0.25,handles:0.25,greebles:0.35,pipes:0.2,seamBolts:0.25,microText:0.35,drips:0.2,primer:0.35,primerColor:'#8b4a35',micro:0.3};
 const PRESETS=[
-  {n:'Orbital gris',p:{base:'#5d5e60',base2:'#505153',accent1:'#e8631c',accent2:'#df5a17',accent3:'#3a3b3c',accentAmt:0.12,depth:4,minSize:0.05,grilles:0.3,perf:0.25,speckles:0.45,decals:0.35,rough:0.58,metal:0.12,wear:0.2,lights:0,hazard:0.05}},
-  {n:'Módulo blanco',p:{base:'#e5e3dd',base2:'#d3d1ca',accent1:'#2f7a3a',accent2:'#e7c03a',accent3:'#c8321e',accentAmt:0.1,depth:6,minSize:0.035,grilles:0.55,perf:0.45,decals:0.65,rivets:0.45,engrave:0.6,speckles:0.35,rough:0.5,metal:0.02,wear:0.15,dirt:0.18,hazard:0.08,hazardColor:'#e2b62b',lights:0,wearColor:'#8d8e8c'}},
-  {n:'Mosaico crema',p:{base:'#ebe5d3',base2:'#ddd2b6',accent1:'#ef8a2a',accent2:'#f1d06a',accent3:'#3e3a35',accentAmt:0.3,base2Mix:0.45,depth:7,minSize:0.02,leaf:0.3,seam:2,bevel:2,grilles:0.12,perf:0.1,decals:0.55,engrave:0.5,speckles:0.55,rough:0.62,metal:0,wear:0.12,dirt:0.25,hazard:0,lights:0,wearColor:'#a49f92'}},
-  {n:'Ignición negra',p:{base:'#2a2b2e',base2:'#212225',accent1:'#ff4a1c',accent2:'#f06a1a',accent3:'#7c7e82',accentAmt:0.18,depth:6,minSize:0.03,grilles:0.25,perf:0.25,hazard:0.15,hazardColor:'#e9b824',decals:0.4,speckles:0.4,rough:0.48,roughVar:0.5,accentRough:-0.12,metal:0.15,wear:0.3,lights:0,wearColor:'#8c8f93'}},
-  {n:'Casco táctico',p:{base:'#4c5340',base2:'#424838',accent1:'#b9a57a',accent2:'#1f2219',accent3:'#a8452c',accentAmt:0.08,depth:4,minSize:0.06,rivets:0.75,decals:0.55,engrave:0.3,grilles:0.3,perf:0.15,rough:0.72,metal:0.05,wear:0.5,dirt:0.45,dirtColor:'#4a3d2a',speckles:0.3,scratches:0.35,lights:0,hazard:0.05,wearColor:'#8e8d84'}},
-  {n:'Corredor neón',p:{base:'#2b3038',base2:'#232830',accent1:'#39e6ff',accent2:'#5a6472',accent3:'#14171c',accentAmt:0.06,depth:5,minSize:0.04,lights:0.6,lightColor:'#39e6ff',grilles:0.45,perf:0.3,rivets:0.3,decals:0.3,rough:0.32,roughVar:0.55,metal:0.75,wear:0.15,dirt:0.15,speckles:0.15,scratches:0.4,hazard:0.04,wearColor:'#b9bec6'}},
-  {n:'Aleación desnuda',p:{base:'#9a9da3',base2:'#8b8e94',accent1:'#b08d57',accent2:'#6d7076',accent3:'#c9ccd1',accentAmt:0.1,depth:5,metal:1,rough:0.3,roughVar:0.6,accentRough:0.05,rivets:0.6,engrave:0.55,grilles:0.35,perf:0.35,decals:0.2,wear:0.05,scratches:0.7,dirt:0.25,speckles:0.1,lights:0,hazard:0,wearColor:'#d3d5d8'}},
-  {n:'Carguero óxido',p:{base:'#b45a2e',base2:'#9a4c29',accent1:'#e3b23c',accent2:'#2c2a27',accent3:'#d9d3c3',accentAmt:0.14,depth:4,minSize:0.05,hazard:0.35,hazardColor:'#e3b23c',rivets:0.7,decals:0.45,grilles:0.3,rough:0.7,metal:0.05,wear:0.65,dirt:0.6,dirtColor:'#3b2a1c',scratches:0.4,speckles:0.4,lights:0,wearColor:'#6e655c'}},
+  {n:'Orbital gris',p:{greebles:0.4,hatches:0.3,microText:0.3,base:'#5d5e60',base2:'#505153',accent1:'#e8631c',accent2:'#df5a17',accent3:'#3a3b3c',accentAmt:0.12,depth:4,minSize:0.05,grilles:0.3,perf:0.25,speckles:0.45,decals:0.35,rough:0.58,metal:0.12,wear:0.2,lights:0,hazard:0.05}},
+  {n:'Módulo blanco',p:{greebles:0.5,microText:0.55,hatches:0.3,handles:0.3,seamBolts:0.35,primer:0.2,primerColor:'#a9a58e',base:'#e5e3dd',base2:'#d3d1ca',accent1:'#2f7a3a',accent2:'#e7c03a',accent3:'#c8321e',accentAmt:0.1,depth:6,minSize:0.035,grilles:0.55,perf:0.45,decals:0.65,rivets:0.45,engrave:0.6,speckles:0.35,rough:0.5,metal:0.02,wear:0.15,dirt:0.18,hazard:0.08,hazardColor:'#e2b62b',lights:0,wearColor:'#8d8e8c'}},
+  {n:'Mosaico crema',p:{hatches:0.08,pipes:0.05,greebles:0.3,microText:0.5,handles:0.15,primer:0.3,primerColor:'#c9a27a',base:'#ebe5d3',base2:'#ddd2b6',accent1:'#ef8a2a',accent2:'#f1d06a',accent3:'#3e3a35',accentAmt:0.3,base2Mix:0.45,depth:7,minSize:0.02,leaf:0.3,seam:2,bevel:2,grilles:0.12,perf:0.1,decals:0.55,engrave:0.5,speckles:0.55,rough:0.62,metal:0,wear:0.12,dirt:0.25,hazard:0,lights:0,wearColor:'#a49f92'}},
+  {n:'Ignición negra',p:{greebles:0.45,pipes:0.3,seamBolts:0.3,primer:0.3,primerColor:'#5a5d60',base:'#2a2b2e',base2:'#212225',accent1:'#ff4a1c',accent2:'#f06a1a',accent3:'#7c7e82',accentAmt:0.18,depth:6,minSize:0.03,grilles:0.25,perf:0.25,hazard:0.15,hazardColor:'#e9b824',decals:0.4,speckles:0.4,rough:0.48,roughVar:0.5,accentRough:-0.12,metal:0.15,wear:0.3,lights:0,wearColor:'#8c8f93'}},
+  {n:'Casco táctico',p:{hatches:0.35,handles:0.45,seamBolts:0.5,drips:0.45,primer:0.6,primerColor:'#7d6a4a',micro:0.45,base:'#4c5340',base2:'#424838',accent1:'#b9a57a',accent2:'#1f2219',accent3:'#a8452c',accentAmt:0.08,depth:4,minSize:0.06,rivets:0.75,decals:0.55,engrave:0.3,grilles:0.3,perf:0.15,rough:0.72,metal:0.05,wear:0.5,dirt:0.45,dirtColor:'#4a3d2a',speckles:0.3,scratches:0.35,lights:0,hazard:0.05,wearColor:'#8e8d84'}},
+  {n:'Corredor neón',p:{pipes:0.55,greebles:0.55,seamBolts:0.35,microText:0.4,drips:0.1,primer:0,micro:0.2,base:'#2b3038',base2:'#232830',accent1:'#39e6ff',accent2:'#5a6472',accent3:'#14171c',accentAmt:0.06,depth:5,minSize:0.04,lights:0.6,lightColor:'#39e6ff',grilles:0.45,perf:0.3,rivets:0.3,decals:0.3,rough:0.32,roughVar:0.55,metal:0.75,wear:0.15,dirt:0.15,speckles:0.15,scratches:0.4,hazard:0.04,wearColor:'#b9bec6'}},
+  {n:'Aleación desnuda',p:{primer:0,micro:0.55,seamBolts:0.5,pipes:0.35,drips:0.25,microText:0.2,base:'#9a9da3',base2:'#8b8e94',accent1:'#b08d57',accent2:'#6d7076',accent3:'#c9ccd1',accentAmt:0.1,depth:5,metal:1,rough:0.3,roughVar:0.6,accentRough:0.05,rivets:0.6,engrave:0.55,grilles:0.35,perf:0.35,decals:0.2,wear:0.05,scratches:0.7,dirt:0.25,speckles:0.1,lights:0,hazard:0,wearColor:'#d3d5d8'}},
+  {n:'Carguero óxido',p:{drips:0.65,primer:0.75,primerColor:'#7a3424',hatches:0.3,handles:0.4,pipes:0.3,micro:0.5,base:'#b45a2e',base2:'#9a4c29',accent1:'#e3b23c',accent2:'#2c2a27',accent3:'#d9d3c3',accentAmt:0.14,depth:4,minSize:0.05,hazard:0.35,hazardColor:'#e3b23c',rivets:0.7,decals:0.45,grilles:0.3,rough:0.7,metal:0.05,wear:0.65,dirt:0.6,dirtColor:'#3b2a1c',scratches:0.4,speckles:0.4,lights:0,wearColor:'#6e655c'}},
 ];
 let S={...DEFAULTS,...PRESETS[0].p,seed:'',preset:0};
 const VIEW={shape:'pedestal',mode:'3d',channel:'pbr',env:'studio',tiling:2,expo:1,disp:0,emis:3,spin:true,work:1024};
@@ -246,12 +259,52 @@ function noiseField(seed,G,f0,oct){const n=makeNoise(seed),F=new Float32Array(G*
     for(let o=0;o<oct&&f<=256;o++){s+=n(u+o*0.317,v+o*0.613,f)*amp;t+=amp;amp*=0.5;f*=2}
     s/=t;F[y*G+x]=s;if(s<mn)mn=s;if(s>mx)mx=s}
   const k=1/(mx-mn||1);for(let i=0;i<F.length;i++)F[i]=(F[i]-mn)*k;return F}
-function blur(src,N,r){if(r<1)return src.slice();const tmp=new Float32Array(N*N),out=new Float32Array(N*N),d=2*r+1;
-  for(let y=0;y<N;y++){const o=y*N;let s=0;for(let i=-r;i<=r;i++)s+=src[o+((i%N)+N)%N];
-    for(let x=0;x<N;x++){tmp[o+x]=s/d;s+=src[o+(x+r+1)%N]-src[o+((x-r)%N+N)%N]}}
-  for(let x=0;x<N;x++){let s=0;for(let i=-r;i<=r;i++)s+=tmp[(((i%N)+N)%N)*N+x];
-    for(let y=0;y<N;y++){out[y*N+x]=s/d;s+=tmp[((y+r+1)%N)*N+x]-tmp[(((y-r)%N+N)%N)*N+x]}}
-  return out}
+// desenfoque de caja separable, en el sitio y con envoltura (memoria O(N))
+function blurIP(a,N,r){if(r<1)return a;const buf=new Float32Array(N),d=2*r+1;
+  for(let y=0;y<N;y++){const o=y*N;for(let x=0;x<N;x++)buf[x]=a[o+x];let s=0;for(let i=-r;i<=r;i++)s+=buf[((i%N)+N)%N];
+    for(let x=0;x<N;x++){a[o+x]=s/d;s+=buf[(x+r+1)%N]-buf[((x-r)%N+N)%N]}}
+  for(let x=0;x<N;x++){for(let y=0;y<N;y++)buf[y]=a[y*N+x];let s=0;for(let i=-r;i<=r;i++)s+=buf[((i%N)+N)%N];
+    for(let y=0;y<N;y++){a[y*N+x]=s/d;s+=buf[(y+r+1)%N]-buf[((y-r)%N+N)%N]}}
+  return a}
+// reducción por promedio de bloques (N y M potencias de 2)
+function down(src,N,M){if(M===N)return src.slice();const f=N/M,out=new Float32Array(M*M),k=1/(f*f);
+  for(let y=0;y<N;y++){const oy=((y/f)|0)*M,o=y*N;for(let x=0;x<N;x++)out[oy+((x/f)|0)]+=src[o+x]}
+  for(let i=0;i<out.length;i++)out[i]*=k;return out}
+// muestreo bilineal periódico de un campo G×G en coordenadas de píxel N×N
+function sampler(G,N){if(G===N)return(F,x,y)=>F[y*N+x];
+  const i0=new Int32Array(N),i1=new Int32Array(N),tw=new Float32Array(N);
+  for(let x=0;x<N;x++){const g=(x+0.5)*G/N-0.5,a=Math.floor(g);i0[x]=((a%G)+G)%G;i1[x]=(i0[x]+1)%G;tw[x]=g-a}
+  return(F,x,y)=>{const a=i0[y]*G,b=i1[y]*G,ty=tw[y],tx=tw[x],u0=i0[x],u1=i1[x];return lerp(lerp(F[a+u0],F[a+u1],tx),lerp(F[b+u0],F[b+u1],tx),ty)}}
+
+/* ============================ salidas (lienzo o PNG en streaming) ============================ */
+const MAP_NAMES=['albedo','normal','height','roughness','metallic','ao','emissive','orm'];
+function canvasSink(N){const c={};for(const n of MAP_NAMES){c[n]=document.createElement('canvas');c[n].width=c[n].height=N}
+  return{write(name,y0,rows,data,ch){const im=new ImageData(N,rows),d=im.data,n=rows*N;
+      if(data instanceof Float32Array){for(let i=0;i<n;i++){const v=clamp(data[i])*255;d[i*4]=d[i*4+1]=d[i*4+2]=v;d[i*4+3]=255}}
+      else if(ch===1){for(let i=0;i<n;i++){const v=data[i];d[i*4]=d[i*4+1]=d[i*4+2]=v;d[i*4+3]=255}}
+      else{for(let i=0;i<n;i++){d[i*4]=data[i*3];d[i*4+1]=data[i*3+1];d[i*4+2]=data[i*3+2];d[i*4+3]=255}}
+      c[name].getContext('2d').putImageData(im,0,y0)},
+    async finish(){return c}}}
+function pngChunk(type,data){const b=new Uint8Array(12+data.length),dv=new DataView(b.buffer);dv.setUint32(0,data.length);
+  for(let i=0;i<4;i++)b[4+i]=type.charCodeAt(i);b.set(data,8);dv.setUint32(8+data.length,crc32(b.subarray(4,8+data.length)));return b}
+function buildPng(N,bd,ct,z){const ih=new Uint8Array(13),dv=new DataView(ih.buffer);dv.setUint32(0,N);dv.setUint32(4,N);ih[8]=bd;ih[9]=ct;
+  const parts=[new Uint8Array([137,80,78,71,13,10,26,10]),pngChunk('IHDR',ih),pngChunk('IDAT',z),pngChunk('IEND',new Uint8Array(0))];
+  const out=new Uint8Array(parts.reduce((a,p)=>a+p.length,0));let o=0;for(const p of parts){out.set(p,o);o+=p.length}return out}
+// codificador PNG por filas: escala de grises (8 o 16 bits) o RGB, filtro Sub, deflate nativo del navegador
+function pngSink(N,dx){const enc={};
+  function get(name,ch,h16){if(enc[name])return enc[name];const cs=new CompressionStream('deflate');
+    const e={bpp:h16?2:ch,bd:h16?16:8,ct:ch===1?0:2,wr:cs.writable.getWriter(),done:new Response(cs.readable).arrayBuffer()};return enc[name]=e}
+  async function put(name,rows,data,ch,flip){const h16=data instanceof Float32Array,e=get(name,ch,h16),rb=N*e.bpp,buf=new Uint8Array(rows*(rb+1)),raw=new Uint8Array(rb);
+    for(let r=0;r<rows;r++){const o=r*(rb+1),s=r*N;
+      if(h16){for(let x=0;x<N;x++){const v=Math.round(clamp(data[s+x])*65535);raw[x*2]=v>>8;raw[x*2+1]=v&255}}
+      else if(ch===1){raw.set(data.subarray(s,s+N))}
+      else{raw.set(data.subarray(s*3,(s+N)*3));if(flip)for(let x=1;x<rb;x+=3)raw[x]=255-raw[x]}
+      buf[o]=1;for(let k=0;k<rb;k++)buf[o+1+k]=k<e.bpp?raw[k]:raw[k]-raw[k-e.bpp]}
+    await e.wr.write(buf)}
+  return{async write(name,y0,rows,data,ch){
+      if(name==='normal'&&dx){await put('normal',rows,data,3,true);await put('normal_gl',rows,data,3,false)}
+      else await put(name,rows,data,ch,false)},
+    async finish(){const out={};for(const [k,e] of Object.entries(enc)){await e.wr.close();out[k]=buildPng(N,e.bd,e.ct,new Uint8Array(await e.done))}return out}}}
 
 /* ============================ distribución de paneles ============================ */
 function layout(S){const R=makeRng(S.seed+'|L'),out=[],T=S.tiles|0,snap=1/256;
@@ -271,14 +324,15 @@ const WORDS=['NO STEP','ACCESS','LIFT POINT','220V','CAUTION','FUEL','DRAIN','OP
 let fontsReady=null;
 function ensureFonts(){if(!fontsReady){fontsReady=Promise.race([Promise.all([document.fonts.load('700 20px "Archivo Narrow"'),document.fonts.load('500 20px "IBM Plex Mono"')]).catch(()=>{}),new Promise(r=>setTimeout(r,2500))])}return fontsReady}
 
-async function generate(S,N,isStale){
+async function generate(S,N,isStale,opt={}){
+  const sink=opt.sink||canvasSink(N),onProgress=opt.onProgress||(()=>{});
   await ensureFonts();
   const mk=()=>{const c=document.createElement('canvas');c.width=c.height=N;return c};
   const cA=mk(),cP=mk(),cH=mk(),cK=mk();
   const ctxOpt={willReadFrequently:true};
   const A=cA.getContext('2d',ctxOpt),P=cP.getContext('2d',ctxOpt),H=cH.getContext('2d',ctxOpt),K=cK.getContext('2d',ctxOpt);
-  const sc=N/1024;
-  const base=hex(S.base),base2=hex(S.base2),acc=[hex(S.accent1),hex(S.accent2),hex(S.accent3)],light=hex(S.lightColor),haz=hex(S.hazardColor);
+  const sc=N/1024,scBase=sc;
+  const base=hex(S.base),base2=hex(S.base2),acc=[hex(S.accent1),hex(S.accent2),hex(S.accent3)],light=hex(S.lightColor),haz=hex(S.hazardColor),wearCol=hex(S.wearColor);
   const LV=0.64,grooveH=LV-0.5*S.seamDepth;
   const propCss=(r,m,e)=>`rgb(${Math.round(clamp(r)*255)},${Math.round(clamp(m)*255)},${Math.round(clamp(e||0)*255)})`;
   const all=[A,P,H];
@@ -311,9 +365,10 @@ async function generate(S,N,isStale){
   }
 
   function drawPanel(r,idx){
+    const sc=scBase*S.detailScale;
     const R=makeRng(S.seed+'|P'+idx);
     const u={type:R.f(),acc:R.f(),accPick:R.f(),lvl:R.f(),jit:R.f(),b2:R.f(),ins:R.f(),riv:R.f(),dec:R.f(),eng:R.f(),band:R.f(),ch:[R.f(),R.f(),R.f(),R.f()]};
-    const seam=S.seam*sc;
+    const seam=S.seam*scBase;
     const x=r.x*N+seam/2,y=r.y*N+seam/2,w=r.w*N-seam,h=r.h*N-seam;
     if(w<3||h<3)return;
     const minSide=Math.min(w,h),horiz=w>=h;
@@ -328,7 +383,7 @@ async function generate(S,N,isStale){
     const chMax=Math.min(minSide*0.22,30*sc);
     const ch=u.ch.map(v=>v<S.chamfer?chMax:0);
     const path=cham(x,y,w,h,ch);
-    const bev=S.bevel*sc;
+    const bev=S.bevel*scBase;
     paint(path,{col:pCol,r:rough,m:metal,e:0});
     bevelStack(x,y,w,h,ch,grooveH,level,bev);
     const ink=lum(pCol)>0.42?[0.1,0.1,0.1]:[0.92,0.91,0.88];
@@ -388,6 +443,82 @@ async function generate(S,N,isStale){
       paint(cham(sx,sy,sw,sh,c2),{col:shade(pCol,raised?1.04:0.94),r:rough+(raised?-0.03:0.05),m:metal,e:0});
       bevelStack(sx,sy,sw,sh,c2,level+(raised?-0.03:0.02),level+(raised?0.05:-0.06),Math.max(1,bev*0.7));
     }
+
+    // ===== elementos secundarios =====
+    const Q=makeRng(S.seed+'|Q'+idx),q=[Q.f(),Q.f(),Q.f(),Q.f(),Q.f(),Q.f()],dark=shade(pCol,0.32);
+    const bolt=(px,py,rr,hx)=>{paint(circ(px,py,rr*1.45),{col:shade(pCol,0.6),r:clamp(rough+0.1),m:metal,h:level-0.05});
+      const g=H.createRadialGradient(px-rr*0.25,py-rr*0.25,0,px,py,rr);g.addColorStop(0,gray(level+0.11));g.addColorStop(1,gray(level+0.01));
+      let p;if(hx){p=new Path2D();for(let a=0;a<6;a++){const an=a*Math.PI/3+0.3;p[a?'lineTo':'moveTo'](px+Math.cos(an)*rr,py+Math.sin(an)*rr)}p.closePath()}else p=circ(px,py,rr);
+      paint(p,{col:shade(pCol,0.85),r:clamp(rough-0.08),m:Math.max(metal,0.4),hs:g});
+      if(!hx&&rr>2.2*sc)paint(rect(px-rr*0.6,py-Math.max(0.5,rr*0.1),rr*1.2,Math.max(1,rr*0.2)),{col:shade(pCol,0.4),r:rough,m:metal,h:level-0.02})};
+    const rrect=(x0,y0,w0,h0,rad)=>{const p=new Path2D();if(p.roundRect)p.roundRect(x0,y0,w0,h0,rad);else p.rect(x0,y0,w0,h0);return p};
+    clipDo(path,()=>{
+      // escotilla circular
+      let hatch=false;
+      if(type==='plate'&&q[0]<S.hatches*0.3&&minSide>70*sc){hatch=true;
+        const cx=x+w/2+(horiz?(Q.f()-0.5)*(w-minSide)*0.8:0),cy=y+h/2+(horiz?0:(Q.f()-0.5)*(h-minSide)*0.8),R0=minSide*Q.r(0.25,0.34),gw=Math.max(lw*1.8,2.6*sc);
+        const ring=new Path2D();ring.arc(cx,cy,R0,0,Math.PI*2);ring.arc(cx,cy,R0-gw,0,Math.PI*2,true);
+        paint(ring,{col:dark,r:clamp(rough+0.15),m:metal,h:level-0.15});
+        const ri=R0-gw,dg=H.createRadialGradient(cx,cy,0,cx,cy,ri);dg.addColorStop(0,gray(level+0.04));dg.addColorStop(0.85,gray(level+0.03));dg.addColorStop(1,gray(level-0.02));
+        paint(circ(cx,cy,ri),{col:shade(pCol,Q.chance(0.3)?0.9:1.05),r:clamp(rough-0.03),m:metal,hs:dg});
+        const nb=Q.pick([6,8,10,12]),rb=clamp(minSide*0.016,1.6*sc,3.6*sc),hx=Q.chance(0.5);
+        for(let a=0;a<nb;a++){const an=a/nb*Math.PI*2;bolt(cx+Math.cos(an)*(R0+rb*2.4),cy+Math.sin(an)*(R0+rb*2.4),rb,hx)}
+        if(Q.chance(0.5)){const ir=new Path2D();ir.arc(cx,cy,ri*0.5,0,Math.PI*2);ir.arc(cx,cy,ri*0.5-lw,0,Math.PI*2,true);paint(ir,{col:shade(pCol,0.6),r:rough,m:metal,h:level-0.02})}
+        else{const bw=ri*1.1,bh=Math.max(3*sc,ri*0.14);paint(rrect(cx-bw/2,cy-bh/2,bw,bh,bh/2),{col:shade(pCol,0.75),r:clamp(rough-0.05),m:metal,h:level+0.09})}
+      }
+      // asa empotrada
+      if(!hatch&&type==='plate'&&q[1]<S.handles*0.3&&minSide>34*sc){
+        const L=clamp(Math.max(w,h)*0.22,24*sc,72*sc),T=clamp(minSide*0.16,9*sc,17*sc),t0=Q.r(0.14,0.3),end=Q.chance(0.5);
+        const hx0=horiz?(end?x+w*t0:x+w*(1-t0))-L/2:x+w/2-T/2,hy0=horiz?y+h/2-T/2:(end?y+h*t0:y+h*(1-t0))-L/2,hw=horiz?L:T,hh=horiz?T:L;
+        paint(rrect(hx0,hy0,hw,hh,T/2),{col:dark,r:clamp(rough+0.2),m:metal,h:level-0.26});
+        const bt=T*0.32;paint(horiz?rrect(hx0+T*0.4,hy0+(hh-bt)/2,hw-T*0.8,bt,bt/2):rrect(hx0+(hw-bt)/2,hy0+T*0.4,bt,hh-T*0.8,bt/2),{col:shade(pCol,0.8),r:clamp(rough-0.05),m:Math.max(metal,0.3),h:level-0.08});
+      }
+      // greebles: módulos pequeños en relieve junto a un borde
+      if(type!=='hazard'&&q[2]<S.greebles*0.45&&minSide>30*sc){
+        const n=Q.i(2,6),ed=Q.i(0,3),along=ed%2===0?iw:ih;let cur=Q.r(0,0.3)*along;
+        for(let c=0;c<n;c++){const gl=Q.r(6,26)*sc,gt=Q.r(5,18)*sc,gap=Q.r(2,7)*sc;if(cur+gl>along)break;
+          let gx0,gy0,ww,hh;
+          if(ed===0){gx0=ix+cur;gy0=iy;ww=gl;hh=gt}else if(ed===2){gx0=ix+cur;gy0=iy+ih-gt;ww=gl;hh=gt}
+          else if(ed===1){gx0=ix+iw-gt;gy0=iy+cur;ww=gt;hh=gl}else{gx0=ix;gy0=iy+cur;ww=gt;hh=gl}
+          if(ww>iw||hh>ih)break;
+          const gc=Q.chance(0.15)?accCol:shade(pCol,Q.r(0.82,1.12)),up=Q.r(0.03,0.09);
+          paint(rect(gx0,gy0,ww,hh),{col:gc,r:clamp(rough+Q.r(-0.08,0.08)),m:metal,e:0});
+          bevelStack(gx0,gy0,ww,hh,[0,0,0,0],level,level+up,Math.max(1,Math.min(ww,hh)*0.18));
+          if(Q.chance(0.35)&&Math.min(ww,hh)>7*sc)paint(circ(gx0+ww/2,gy0+hh/2,Math.min(ww,hh)*0.18),{col:shade(gc,0.5),r:rough,m:metal,h:level+up-0.04});
+          cur+=gl+gap}
+      }
+      // conductos con abrazaderas
+      if(type==='plate'&&q[3]<S.pipes*0.3&&Math.max(w,h)>80*sc&&minSide>24*sc){
+        const n=Q.i(1,3),pw=Q.r(5,12)*sc,gap=pw*0.45,tot=n*pw+(n-1)*gap,cross=horiz?ih:iw;
+        if(tot<cross*0.9){const off=(cross-tot)*Q.r(0.1,0.9),bare=Q.chance(0.5),pc=bare?shade(wearCol,0.85):shade(pCol,0.72),pm=bare?0.9:metal,pr=bare?0.32:rough;
+          const a0=horiz?ix:iy,len=horiz?iw:ih,c0=off-pw*0.25,cw=tot+pw*0.5;
+          paint(horiz?rect(ix,iy+c0,iw,cw):rect(ix+c0,iy,cw,ih),{col:dark,r:clamp(rough+0.15),m:metal,h:level-0.1});
+          for(let t=0;t<n;t++){const p0=off+t*(pw+gap);
+            const g=horiz?H.createLinearGradient(0,iy+p0,0,iy+p0+pw):H.createLinearGradient(ix+p0,0,ix+p0+pw,0);
+            g.addColorStop(0,gray(level-0.06));g.addColorStop(0.5,gray(level+0.08));g.addColorStop(1,gray(level-0.06));
+            paint(horiz?rect(ix,iy+p0,iw,pw):rect(ix+p0,iy,pw,ih),{col:pc,r:pr,m:pm,hs:g})}
+          const bs=Q.r(30,64)*sc,bw=pw*0.7;
+          for(let s=bs*0.5;s<len-bw;s+=bs){const bx=a0+s;paint(horiz?rect(bx,iy+c0-2*sc,bw,cw+4*sc):rect(ix+c0-2*sc,bx,cw+4*sc,bw),{col:shade(pCol,0.68),r:rough,m:metal,h:level+0.1})}}
+      }
+      // tornillería a lo largo de los bordes
+      if(q[4]<S.seamBolts*0.5&&minSide>22*sc&&type!=='hazard'){
+        const rr=clamp(minSide*0.02,1.4*sc,3.2*sc),o=Math.max(bev*0.8,2*sc)+rr*1.7,sp=Q.r(14,30)*sc,hx=Q.chance(0.5),cm=Math.max(...ch);
+        const edges=Q.chance(0.5)?[0,2]:(Q.chance(0.5)?[1,3]:[Q.i(0,3)]);
+        for(const e of edges){const hz=e%2===0,L=(hz?w:h)-2*o-2*cm,n=Math.max(1,Math.floor(L/sp)),st=(hz?x:y)+((hz?w:h)-(n-1)*sp)/2;
+          for(let c=0;c<n;c++){const a=st+c*sp;bolt(hz?a:(e===1?x+w-o:x+o),hz?(e===0?y+o:y+h-o):a,rr,hx)}}
+      }
+      // microtexto y placas de especificaciones
+      if(type==='plate'&&q[5]<S.microText*0.5&&iw>50*sc&&ih>30*sc){
+        const lh=2.1*sc,lg=1.9*sc,nl=Q.i(3,7),bw=Math.min(iw*0.4,72*sc),bh=nl*(lh+lg)+lg*2,corner=Q.i(0,3);
+        const bx=corner%2?ix+iw-bw:ix,by=corner>1?iy+ih-bh:iy;let inkC=ink;
+        if(Q.chance(0.45)){const plate=lum(pCol)>0.45?[0.2,0.2,0.21]:[0.86,0.85,0.81];inkC=lum(plate)>0.5?[0.12,0.12,0.12]:[0.88,0.87,0.84];
+          paint(rect(bx,by,bw,bh),{col:plate,r:clamp(rough-0.1),m:metal,h:level+0.012})}
+        const p=new Path2D();
+        for(let l=0;l<nl;l++){let cx=bx+lg*1.5;const ly=by+lg*1.5+l*(lh+lg),end=bx+bw-lg*1.5-(l===nl-1?bw*Q.r(0.2,0.5):Q.r(0,bw*0.2));
+          while(cx<end){const ww=Math.min(Q.r(3,12)*sc,end-cx);p.rect(cx,ly,ww,lh);cx+=ww+Q.r(1.2,2.4)*sc}}
+        paint(p,{col:inkC,r:clamp(rough-0.05),m:metal,e:0});
+      }
+    });
 
     // líneas grabadas
     if(u.eng<S.engrave&&minSide>20*sc){const n=R.i(1,3);
@@ -459,78 +590,93 @@ async function generate(S,N,isStale){
     for(const [qx,qy] of wrapPts(px,py,len+4)){const dx=qx-px,dy=qy-py;K.beginPath();K.moveTo(qx,qy);K.quadraticCurveTo(mx+dx,my+dy,ex+dx,ey+dy);K.stroke()}}
   await tick();if(isStale())return null;
 
-  // ===== pase por píxel =====
-  const Ad=A.getImageData(0,0,N,N).data,Pd=P.getImageData(0,0,N,N).data,Hd=H.getImageData(0,0,N,N).data,Kd=K.getImageData(0,0,N,N).data;
-  const NN=N*N;let hf=new Float32Array(NN);for(let i=0;i<NN;i++)hf[i]=Hd[i*4]/255;
-  const sr=Math.round(S.soft*sc*2.2);hf=sr>0?blur(blur(hf,N,sr),N,Math.max(1,sr>>1)):blur(hf,N,Math.max(1,Math.round(sc*0.6)));
-  const rS=Math.max(1,Math.round(N/300)),rL=Math.max(2,Math.round(N/70));
-  const bS=blur(blur(hf,N,rS),N,rS),bL=blur(blur(hf,N,rL),N,rL);
-  await tick();if(isStale())return null;
-  const G=Math.min(N,512);
-  const nL=noiseField(S.seed+'|nL',G,3,5),nM=noiseField(S.seed+'|nM',G,12,4),nF=noiseField(S.seed+'|nF',G,48,3);
-  const i0=new Int32Array(N),i1=new Int32Array(N),tw=new Float32Array(N);
-  for(let x=0;x<N;x++){const g=x*G/N,a=Math.floor(g);i0[x]=a%G;i1[x]=(a+1)%G;tw[x]=g-a}
-  const sample=(F,x,y)=>{const a=i0[y]*G,b=i1[y]*G,ty=tw[y],tx=tw[x],u0=i0[x],u1=i1[x];return lerp(lerp(F[a+u0],F[a+u1],tx),lerp(F[b+u0],F[b+u1],tx),ty)};
-  const wearC=hex(S.wearColor),dirtC=hex(S.dirtColor),lightC=light;
-  const darkSp=lum(base)>0.45?[0.13,0.12,0.11]:[0.08,0.08,0.08],lightSp=[0.9,0.89,0.86];
-  const alb=new Float32Array(NN*3),rgh=new Float32Array(NN),mtl=new Float32Array(NN),ao=new Float32Array(NN),hf2=new Float32Array(NN);
-  let seedG=hashStr(S.seed+'|g');
-  for(let y=0;y<N;y++){
-    if((y&255)===255){await tick();if(isStale())return null}
-    for(let x=0;x<N;x++){const i=y*N+x,j=i*4;
-      const nl=sample(nL,x,y),nm=sample(nM,x,y),nf=sample(nF,x,y);
-      let h=hf[i];const cav=clamp((bS[i]-h)*9),edge=clamp((h-bS[i])*9);
-      seedG=(seedG*1664525+1013904223)>>>0;const g=(seedG/4294967296-0.5)*S.grain;
-      let r=Ad[j]/255,gg=Ad[j+1]/255,b=Ad[j+2]/255;
-      let ro=Pd[j]/255,me=Pd[j+1]/255;const em=Pd[j+2]/255;
-      // suciedad y manchas
-      const dA=S.dirt*clamp(cav*1.3+(nl-0.5)*1.4+(nm-0.5)*0.5+0.05);
-      const blot=1+(nl-0.5)*S.dirt*0.3;
-      r=lerp(r*blot,dirtC[0],dA*0.8);gg=lerp(gg*blot,dirtC[1],dA*0.8);b=lerp(b*blot,dirtC[2],dA*0.8);
-      ro+=dA*0.3+(nm-0.5)*S.roughVar*0.35;
-      // motas
-      const sd=Kd[j+1]/255,sl=Kd[j+2]/255;
-      if(sd>0){r=lerp(r,darkSp[0],sd);gg=lerp(gg,darkSp[1],sd);b=lerp(b,darkSp[2],sd);ro+=sd*0.1;h-=sd*0.006}
-      if(sl>0){r=lerp(r,lightSp[0],sl);gg=lerp(gg,lightSp[1],sl);b=lerp(b,lightSp[2],sl)}
-      // desgaste en aristas
-      const t=edge*S.wear*2.4+(nf-0.5)*1.5+(nm-0.5)*0.9+S.wear*0.85-1.0;
-      let wA=S.wear>0?smooth(0,0.1,t):0;
-      const sc2=Kd[j]/255*(0.4+0.6*(1-em));
-      wA=Math.max(wA,sc2*0.55);
-      const wk=0.8+0.4*nf;
-      r=lerp(r,wearC[0]*wk,wA);gg=lerp(gg,wearC[1]*wk,wA);b=lerp(b,wearC[2]*wk,wA);
-      ro=lerp(ro,0.28+nf*0.22,wA);me=lerp(me,1,wA);h-=wA*0.012;
-      // grano
-      r+=g*0.07;gg+=g*0.07;b+=g*0.07;ro+=g*0.12;
-      alb[i*3]=r;alb[i*3+1]=gg;alb[i*3+2]=b;rgh[i]=clamp(ro,0.02,1);mtl[i]=clamp(me);hf2[i]=h;
-      ao[i]=1-S.aoStr*clamp((bL[i]-h)*2.6+cav*0.55);
-    }}
-  await tick();if(isStale())return null;
+  // regueros de suciedad (lienzo a baja resolución)
+  const Md=Math.min(N,1024),kd=Md/1024,cD=document.createElement('canvas');cD.width=cD.height=Md;
+  const D=cD.getContext('2d',ctxOpt);D.fillStyle='#000';D.fillRect(0,0,Md,Md);D.globalCompositeOperation='lighter';
+  const R3=makeRng(S.seed+'|D'),nDr=Math.round(S.drips*S.drips*420);
+  for(let i=0;i<nDr&&rects.length;i++){const r=R3.pick(rects),px=(r.x+R3.f()*r.w)*Md,py=(r.y+r.h*R3.r(0.55,1))*Md,len=R3.r(15,170)*kd*(R3.chance(0.15)?2:1),wd=R3.r(1.2,6)*kd,al=R3.r(0.15,0.6);
+    for(const ox of [0,-Md,Md])for(const oy of [0,-Md]){const X=px+ox,Y=py+oy;if(X<-wd||X>Md+wd||Y>Md||Y+len<0)continue;
+      const g=D.createLinearGradient(0,Y,0,Y+len);g.addColorStop(0,`rgba(255,0,0,${al})`);g.addColorStop(1,'rgba(255,0,0,0)');D.fillStyle=g;D.fillRect(X-wd/2,Y,wd,len)}}
+  onProgress(0.25);await tick();if(isStale())return null;
 
-  // salidas
-  const out={};const names=['albedo','normal','height','roughness','metallic','ao','emissive','orm'];
-  const imgs={};for(const n of names){out[n]=mk();imgs[n]=out[n].getContext('2d').createImageData(N,N)}
-  const k=S.normal*N*0.0035;
-  const D={albedo:imgs.albedo.data,normal:imgs.normal.data,height:imgs.height.data,roughness:imgs.roughness.data,metallic:imgs.metallic.data,ao:imgs.ao.data,emissive:imgs.emissive.data,orm:imgs.orm.data};
-  let hmin=1,hmax=0;for(let i=0;i<NN;i++){if(hf2[i]<hmin)hmin=hf2[i];if(hf2[i]>hmax)hmax=hf2[i]}
-  const hk=1/(hmax-hmin||1);
-  for(let y=0;y<N;y++){const ym=((y-1+N)%N)*N,y0=y*N,yp=((y+1)%N)*N;
-    for(let x=0;x<N;x++){const xm=(x-1+N)%N,xp=(x+1)%N,i=y0+x,j=i*4;
-      const tl=hf2[ym+xm],tc=hf2[ym+x],tr=hf2[ym+xp],ml=hf2[y0+xm],mr=hf2[y0+xp],bl=hf2[yp+xm],bc=hf2[yp+x],br=hf2[yp+xp];
-      const dx=((tr+2*mr+br)-(tl+2*ml+bl))/8,dy=((bl+2*bc+br)-(tl+2*tc+tr))/8;
-      let nx=-dx*k,ny=dy*k,nz=1;const il=1/Math.sqrt(nx*nx+ny*ny+1);nx*=il;ny*=il;nz*=il;
-      D.normal[j]=(nx*0.5+0.5)*255;D.normal[j+1]=(ny*0.5+0.5)*255;D.normal[j+2]=(nz*0.5+0.5)*255;D.normal[j+3]=255;
-      D.albedo[j]=clamp(alb[i*3])*255;D.albedo[j+1]=clamp(alb[i*3+1])*255;D.albedo[j+2]=clamp(alb[i*3+2])*255;D.albedo[j+3]=255;
-      const hv=(hf2[i]-hmin)*hk*255;D.height[j]=D.height[j+1]=D.height[j+2]=hv;D.height[j+3]=255;
-      const rv=rgh[i]*255,mv=mtl[i]*255,av=clamp(ao[i])*255;
-      D.roughness[j]=D.roughness[j+1]=D.roughness[j+2]=rv;D.roughness[j+3]=255;
-      D.metallic[j]=D.metallic[j+1]=D.metallic[j+2]=mv;D.metallic[j+3]=255;
-      D.ao[j]=D.ao[j+1]=D.ao[j+2]=av;D.ao[j+3]=255;
-      const e=Pd[j+2]/255;D.emissive[j]=lightC[0]*e*255;D.emissive[j+1]=lightC[1]*e*255;D.emissive[j+2]=lightC[2]*e*255;D.emissive[j+3]=255;
-      D.orm[j]=av;D.orm[j+1]=rv;D.orm[j+2]=mv;D.orm[j+3]=255;
-    }}
-  for(const n of names)out[n].getContext('2d').putImageData(imgs[n],0,0);
-  out.hasEmissive=S.lights>0;
+  // ===== pase por píxel, por franjas (memoria acotada para 8K) =====
+  const NN=N*N,SH=Math.max(32,Math.min(512,Math.floor(2097152/N)));
+  const hf=new Float32Array(NN);
+  for(let y0=0;y0<N;y0+=SH){const rows=Math.min(SH,N-y0),d=H.getImageData(0,y0,N,rows).data,o=y0*N;for(let i=0,n=rows*N;i<n;i++)hf[o+i]=d[i*4]/255}
+  cH.width=cH.height=0;
+  const sr=Math.round(S.soft*sc*2.2);
+  if(sr>0){blurIP(hf,N,sr);blurIP(hf,N,Math.max(1,sr>>1))}else blurIP(hf,N,Math.max(1,Math.round(sc*0.6)));
+  const M1=Math.min(N,2048),M2=Math.min(N,512),rS=Math.max(1,Math.round(M1/300)),rL=Math.max(2,Math.round(M2/70));
+  const bS=down(hf,N,M1);blurIP(bS,M1,rS);blurIP(bS,M1,rS);
+  const bL=down(hf,N,M2);blurIP(bL,M2,rL);blurIP(bL,M2,rL);
+  await tick();if(isStale())return null;
+  const G=Math.min(N,512),GX=Math.min(N,1024);
+  const nL=noiseField(S.seed+'|nL',G,3,5),nM=noiseField(S.seed+'|nM',G,12,4),nF=noiseField(S.seed+'|nF',G,48,3),nX=noiseField(S.seed+'|nX',GX,128,2);
+  const dr=new Float32Array(Md*Md);{const d=D.getImageData(0,0,Md,Md).data;for(let i=0;i<dr.length;i++)dr[i]=d[i*4]/255}cD.width=cD.height=0;
+  const sG=sampler(G,N),sX=sampler(GX,N),s1=sampler(M1,N),s2=sampler(M2,N),sD=sampler(Md,N);
+  const wearC=hex(S.wearColor),dirtC=hex(S.dirtColor),primerC=hex(S.primerColor),lightC=light;
+  const darkSp=lum(base)>0.45?[0.13,0.12,0.11]:[0.08,0.08,0.08],lightSp=[0.9,0.89,0.86];
+  let seedG=hashStr(S.seed+'|g');
+  for(let y0=0;y0<N;y0+=SH){
+    await tick();if(isStale())return null;onProgress(0.3+0.5*y0/N);
+    const rows=Math.min(SH,N-y0),n=rows*N;
+    const Ad=A.getImageData(0,y0,N,rows).data,Pd=P.getImageData(0,y0,N,rows).data,Kd=K.getImageData(0,y0,N,rows).data;
+    const bA=new Uint8ClampedArray(n*3),bE=new Uint8ClampedArray(n*3),bO=new Uint8ClampedArray(n*3),bR=new Uint8ClampedArray(n),bM=new Uint8ClampedArray(n),bAO=new Uint8ClampedArray(n);
+    for(let yy=0;yy<rows;yy++){const y=y0+yy;
+      for(let x=0;x<N;x++){const li=yy*N+x,i=y*N+x,j=li*4;
+        const nl=sG(nL,x,y),nm=sG(nM,x,y),nf=sG(nF,x,y),nx=sX(nX,x,y),bs=s1(bS,x,y),bl=s2(bL,x,y),dd=sD(dr,x,y);
+        let h=hf[i];const cav=clamp((bs-h)*9),edge=clamp((h-bs)*9);
+        seedG=(seedG*1664525+1013904223)>>>0;const rnd=seedG/4294967296-0.5,g=rnd*S.grain;
+        let r=Ad[j]/255,gg=Ad[j+1]/255,b=Ad[j+2]/255,ro=Pd[j]/255,me=Pd[j+1]/255;const em=Pd[j+2]/255;
+        // suciedad, manchas y regueros
+        const dA=S.dirt*clamp(cav*1.3+(nl-0.5)*1.4+(nm-0.5)*0.5+0.05),blot=1+(nl-0.5)*S.dirt*0.3;
+        r=lerp(r*blot,dirtC[0],dA*0.8);gg=lerp(gg*blot,dirtC[1],dA*0.8);b=lerp(b*blot,dirtC[2],dA*0.8);
+        ro+=dA*0.3+(nm-0.5)*S.roughVar*0.35;
+        if(dd>0.002){const k2=Math.min(1,dd*(0.6+0.7*nf))*(1-em);r=lerp(r,dirtC[0],k2*0.7);gg=lerp(gg,dirtC[1],k2*0.7);b=lerp(b,dirtC[2],k2*0.7);ro+=k2*0.18}
+        // motas
+        const sd=Kd[j+1]/255,sl=Kd[j+2]/255;
+        if(sd>0){r=lerp(r,darkSp[0],sd);gg=lerp(gg,darkSp[1],sd);b=lerp(b,darkSp[2],sd);ro+=sd*0.1;h-=sd*0.006}
+        if(sl>0){r=lerp(r,lightSp[0],sl);gg=lerp(gg,lightSp[1],sl);b=lerp(b,lightSp[2],sl)}
+        // desgaste: imprimación y después metal desnudo
+        const t=edge*S.wear*2.4+(nf-0.5)*1.5+(nm-0.5)*0.9+(nx-0.5)*(0.3+0.5*edge)+rnd*0.05+S.wear*0.85-1.05;
+        let wA=S.wear>0?smooth(0,0.1,t):0;
+        const pA=S.wear>0&&S.primer>0?smooth(-0.16,-0.03,t)*S.primer:0;
+        if(pA>0){const pk=0.9+0.2*nf;r=lerp(r,primerC[0]*pk,pA);gg=lerp(gg,primerC[1]*pk,pA);b=lerp(b,primerC[2]*pk,pA);ro=lerp(ro,0.62,pA);h-=pA*0.006}
+        const sc2=Kd[j]/255*(0.4+0.6*(1-em));wA=Math.max(wA,sc2*0.55);
+        const wk=0.8+0.4*nf;
+        r=lerp(r,wearC[0]*wk,wA);gg=lerp(gg,wearC[1]*wk,wA);b=lerp(b,wearC[2]*wk,wA);
+        ro=lerp(ro,0.28+nf*0.22,wA);me=lerp(me,1,wA);h-=wA*0.012;
+        // micro relieve y grano
+        if(S.micro>0){h+=((nx-0.5)*0.014+rnd*0.004)*S.micro;ro+=(nx-0.5)*S.micro*0.08}
+        r+=g*0.07;gg+=g*0.07;b+=g*0.07;ro+=g*0.12;
+        hf[i]=h;
+        const R8=clamp(ro,0.02,1)*255,M8=clamp(me)*255,AO8=clamp(1-S.aoStr*clamp((bl-h)*2.6+cav*0.55))*255;
+        bA[li*3]=r*255;bA[li*3+1]=gg*255;bA[li*3+2]=b*255;
+        bR[li]=R8;bM[li]=M8;bAO[li]=AO8;
+        bO[li*3]=AO8;bO[li*3+1]=R8;bO[li*3+2]=M8;
+        bE[li*3]=lightC[0]*em*255;bE[li*3+1]=lightC[1]*em*255;bE[li*3+2]=lightC[2]*em*255;
+      }}
+    await sink.write('albedo',y0,rows,bA,3);await sink.write('roughness',y0,rows,bR,1);await sink.write('metallic',y0,rows,bM,1);
+    await sink.write('ao',y0,rows,bAO,1);await sink.write('emissive',y0,rows,bE,3);await sink.write('orm',y0,rows,bO,3);
+  }
+  cA.width=cA.height=cP.width=cP.height=cK.width=cK.height=0;
+
+  // ===== altura normalizada y normal (Sobel con envoltura) =====
+  let hmin=1e9,hmax=-1e9;for(let i=0;i<NN;i++){const v=hf[i];if(v<hmin)hmin=v;if(v>hmax)hmax=v}
+  const hk=1/(hmax-hmin||1),k=S.normal*N*0.0035;
+  for(let y0=0;y0<N;y0+=SH){
+    await tick();if(isStale())return null;onProgress(0.8+0.17*y0/N);
+    const rows=Math.min(SH,N-y0),n=rows*N,bH=new Float32Array(n),bN=new Uint8ClampedArray(n*3);
+    for(let yy=0;yy<rows;yy++){const y=y0+yy,ym=((y-1+N)%N)*N,yc=y*N,yp=((y+1)%N)*N;
+      for(let x=0;x<N;x++){const xm=(x-1+N)%N,xp=(x+1)%N,li=yy*N+x;
+        const tl=hf[ym+xm],tc=hf[ym+x],tr=hf[ym+xp],ml=hf[yc+xm],mr=hf[yc+xp],bl=hf[yp+xm],bc=hf[yp+x],br=hf[yp+xp];
+        const dx=((tr+2*mr+br)-(tl+2*ml+bl))/8,dy=((bl+2*bc+br)-(tl+2*tc+tr))/8;
+        let nx=-dx*k,ny=dy*k;const il=1/Math.sqrt(nx*nx+ny*ny+1);
+        bN[li*3]=(nx*il*0.5+0.5)*255;bN[li*3+1]=(ny*il*0.5+0.5)*255;bN[li*3+2]=(il*0.5+0.5)*255;
+        bH[li]=(hf[yc+x]-hmin)*hk}}
+    await sink.write('height',y0,rows,bH,1);await sink.write('normal',y0,rows,bN,3);
+  }
+  const out=await sink.finish();out.hasEmissive=S.lights>0;onProgress(1);
   return out;
 }
 
@@ -574,7 +720,7 @@ function syncUI(){for(const p of PARAMS){const el=$('p_'+p.k);if(!el)continue;el
   $('seed').value=S.seed;document.querySelectorAll('.preset').forEach((b,i)=>b.classList.toggle('on',S.preset===i))}
 function markCustom(){if(S.preset!==-1){S.preset=-1;document.querySelectorAll('.preset').forEach(b=>b.classList.remove('on'))}}
 function applyPreset(i){const seed=S.seed;S={...DEFAULTS,...PRESETS[i].p,seed,preset:i};syncUI();schedule(0)}
-const newSeed=()=>Math.random().toString(36).slice(2,8).toUpperCase();
+const newSeed=()=>String(100000+Math.floor(Math.random()*900000));
 function randomizeAll(){const R=makeRng(newSeed()+Date.now()),base=PRESETS[R.i(0,PRESETS.length-1)].p;
   S={...DEFAULTS,...base,seed:newSeed(),preset:-1};
   for(const p of PARAMS){if(p.t==='color')continue;if(['normal','aoStr','soft','tiles'].includes(p.k))continue;
@@ -717,27 +863,165 @@ function makeZip(files){const enc=new TextEncoder(),parts=[],cen=[];let off=0;co
 const toBlob=c=>new Promise(r=>c.toBlob(r,'image/png'));
 function flipNormal(src){const N=src.width,c=document.createElement('canvas');c.width=c.height=N;const x=c.getContext('2d');x.drawImage(src,0,0);
   const im=x.getImageData(0,0,N,N),d=im.data;for(let i=1;i<d.length;i+=4)d[i]=255-d[i];x.putImageData(im,0,0);return c}
-const slug=()=>((S.preset>=0?PRESETS[S.preset].n:'personalizado').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-'))+'_'+S.seed;
+const seedSlug=()=>String(S.seed).replace(/[^A-Za-z0-9]+/g,'-')||'0';
+const baseName=()=>'hard_surface_tex_'+seedSlug();
+const enc8=s=>new TextEncoder().encode(s);
 async function saveFile(name,blob){
   const dl=window.claude&&window.claude.use?await window.claude.use('downloads').catch(()=>null):null;
   if(dl){try{await dl.save({filename:name,data:blob});toast('Guardado: '+name);return true}catch(e){
     if(e&&e.code==='declined'){toast('Descarga cancelada');return false}
-    if(e&&(e.code==='extension_not_enabled'||e.code==='rejected_extension')){toast('Este formato no está disponible aquí. Descarga los mapas uno a uno.');return false}}}
-  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);try{a.click()}catch(e){}a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);toast('Descargando '+name);return true}
+    if(e&&(e.code==='extension_not_enabled'||e.code==='rejected_extension')){toast('Este formato no está disponible aquí. Descarga los mapas uno a uno.');return false}
+    if(e&&e.code==='too_large'){toast('El archivo es demasiado grande para este destino. Prueba una resolución menor.');return false}}}
+  const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);try{a.click()}catch(e){}a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);toast('Descargando '+name);return true}
+
+/* glTF 2.0: un plano de 2×2 m con el material PBR completo, texturas externas por ruta relativa */
+function makeGltf(base,dx,hasE){
+  const f=new Float32Array([-1,0,1,1,0,1,1,0,-1,-1,0,-1, 0,1,0,0,1,0,0,1,0,0,1,0, 0,1,1,1,1,0,0,0]),idx=new Uint16Array([0,1,2,0,2,3]);
+  const bin=new Uint8Array(f.byteLength+idx.byteLength);bin.set(new Uint8Array(f.buffer),0);bin.set(new Uint8Array(idx.buffer),f.byteLength);
+  let b64='';for(let i=0;i<bin.length;i++)b64+=String.fromCharCode(bin[i]);b64=btoa(b64);
+  const imgs=['albedo','orm',dx?'normal_gl':'normal'].concat(hasE?['emissive']:[]);
+  const mat={name:base,pbrMetallicRoughness:{baseColorTexture:{index:0},metallicRoughnessTexture:{index:1},metallicFactor:1,roughnessFactor:1},
+    normalTexture:{index:2},occlusionTexture:{index:1}};
+  if(hasE){mat.emissiveTexture={index:3};mat.emissiveFactor=[1,1,1]}
+  return JSON.stringify({asset:{version:'2.0',generator:'Forja PBR'},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:base+'_plano'}],
+    meshes:[{name:base+'_plano',primitives:[{attributes:{POSITION:0,NORMAL:1,TEXCOORD_0:2},indices:3,material:0}]}],
+    materials:[mat],
+    textures:imgs.map((_,i)=>({sampler:0,source:i})),samplers:[{magFilter:9729,minFilter:9987,wrapS:10497,wrapT:10497}],
+    images:imgs.map(k=>({uri:`${base}_${k}.png`})),
+    buffers:[{byteLength:bin.length,uri:'data:application/octet-stream;base64,'+b64}],
+    bufferViews:[{buffer:0,byteOffset:0,byteLength:48,target:34962},{buffer:0,byteOffset:48,byteLength:48,target:34962},{buffer:0,byteOffset:96,byteLength:32,target:34962},{buffer:0,byteOffset:128,byteLength:12,target:34963}],
+    accessors:[{bufferView:0,componentType:5126,count:4,type:'VEC3',min:[-1,0,-1],max:[1,0,1]},{bufferView:1,componentType:5126,count:4,type:'VEC3'},
+      {bufferView:2,componentType:5126,count:4,type:'VEC2'},{bufferView:3,componentType:5123,count:6,type:'SCALAR'}]},null,1)}
+
+/* Script de Python para Cinema 4D: crea un material estándar con todos los canales y lo aplica a la selección */
+function makeC4D(base,dx,hasE){return `# Forja PBR · importador para Cinema 4D (material estándar)
+# Uso: Extensiones > Gestor de scripts > Archivo > Cargar script..., abre este archivo y pulsa Ejecutar.
+# Busca los mapas junto a este script; si no los encuentra, te pide que elijas el albedo.
+# Si hay objetos seleccionados, les asigna el material con proyección UVW.
+import c4d, os
+
+BASE = "${base}"
+NORMAL_DIRECTX = ${dx?'True':'False'}
+HAS_EMISSIVE = ${hasE?'True':'False'}
+DISPLACEMENT_CM = 1.0
+
+def find_dir():
+    try:
+        d = os.path.dirname(os.path.abspath(__file__))
+        if os.path.exists(os.path.join(d, BASE + "_albedo.png")):
+            return d
+    except NameError:
+        pass
+    p = c4d.storage.LoadDialog(c4d.FILESELECTTYPE_IMAGES, "Selecciona " + BASE + "_albedo.png")
+    return os.path.dirname(p) if p else None
+
+def setp(mat, name, value, base=0):
+    pid = getattr(c4d, name, None)
+    if pid is None:
+        print("Forja PBR: parámetro no disponible en esta versión:", name)
+        return
+    try:
+        mat[base + pid] = value
+    except Exception as e:
+        print("Forja PBR: no se pudo ajustar", name, e)
+
+def bitmap(mat, path, linear=False):
+    sh = c4d.BaseShader(c4d.Xbitmap)
+    sh[c4d.BITMAPSHADER_FILENAME] = path
+    if linear:
+        setp(sh, "BITMAPSHADER_COLORPROFILE", getattr(c4d, "BITMAPSHADER_COLORPROFILE_LINEAR", 1))
+    mat.InsertShader(sh)
+    return sh
+
+def main():
+    d = find_dir()
+    if not d:
+        return
+    P = lambda k: os.path.join(d, BASE + "_" + k + ".png")
+    doc = c4d.documents.GetActiveDocument()
+    doc.StartUndo()
+    mat = c4d.BaseMaterial(c4d.Mmaterial)
+    mat.SetName(BASE)
+
+    setp(mat, "MATERIAL_USE_COLOR", True)
+    setp(mat, "MATERIAL_COLOR_SHADER", bitmap(mat, P("albedo")))
+    # la oclusión se multiplica en el canal de difusión
+    setp(mat, "MATERIAL_USE_DIFFUSION", True)
+    setp(mat, "MATERIAL_DIFFUSION_SHADER", bitmap(mat, P("ao"), True))
+    setp(mat, "MATERIAL_USE_NORMAL", True)
+    setp(mat, "MATERIAL_NORMAL_SHADER", bitmap(mat, P("normal"), True))
+    if NORMAL_DIRECTX:
+        setp(mat, "MATERIAL_NORMAL_REVERSEY", True)
+    if HAS_EMISSIVE:
+        setp(mat, "MATERIAL_USE_LUMINANCE", True)
+        setp(mat, "MATERIAL_LUMINANCE_SHADER", bitmap(mat, P("emissive")))
+    setp(mat, "MATERIAL_USE_DISPLACEMENT", True)
+    setp(mat, "MATERIAL_DISPLACEMENT_SHADER", bitmap(mat, P("height"), True))
+    setp(mat, "MATERIAL_DISPLACEMENT_HEIGHT", DISPLACEMENT_CM)
+    setp(mat, "MATERIAL_DISPLACEMENT_SUBPOLY", True)
+
+    # reflectancia: capa dieléctrica con rugosidad + capa metálica enmascarada por el mapa metálico
+    try:
+        mat.RemoveReflectionAllLayers()
+        diel = mat.AddReflectionLayer()
+        diel.SetName("Pintura (dieléctrico)")
+        b = diel.GetDataID()
+        setp(mat, "REFLECTION_LAYER_MAIN_DISTRIBUTION", getattr(c4d, "REFLECTION_DISTRIBUTION_GGX", 0), b)
+        setp(mat, "REFLECTION_LAYER_MAIN_VALUE_ROUGHNESS", 1.0, b)
+        setp(mat, "REFLECTION_LAYER_MAIN_SHADER_ROUGHNESS", bitmap(mat, P("roughness"), True), b)
+        setp(mat, "REFLECTION_LAYER_FRESNEL_MODE", getattr(c4d, "REFLECTION_FRESNEL_DIELECTRIC", 1), b)
+        met = mat.AddReflectionLayer()
+        met.SetName("Metal")
+        b = met.GetDataID()
+        setp(mat, "REFLECTION_LAYER_MAIN_DISTRIBUTION", getattr(c4d, "REFLECTION_DISTRIBUTION_GGX", 0), b)
+        setp(mat, "REFLECTION_LAYER_MAIN_VALUE_ROUGHNESS", 1.0, b)
+        setp(mat, "REFLECTION_LAYER_MAIN_SHADER_ROUGHNESS", bitmap(mat, P("roughness"), True), b)
+        setp(mat, "REFLECTION_LAYER_COLOR_TEXTURE", bitmap(mat, P("albedo")), b)
+        setp(mat, "REFLECTION_LAYER_TRANS_TEXTURE", bitmap(mat, P("metallic"), True), b)
+    except Exception as e:
+        print("Forja PBR: reflectancia no configurada:", e)
+
+    doc.InsertMaterial(mat)
+    doc.AddUndo(c4d.UNDOTYPE_NEW, mat)
+    for obj in doc.GetActiveObjects(c4d.GETACTIVEOBJECTFLAGS_CHILDREN):
+        tag = obj.MakeTag(c4d.Ttexture)
+        doc.AddUndo(c4d.UNDOTYPE_NEW, tag)
+        tag[c4d.TEXTURETAG_MATERIAL] = mat
+        tag[c4d.TEXTURETAG_PROJECTION] = c4d.TEXTURETAG_PROJECTION_UVW
+    doc.EndUndo()
+    c4d.EventAdd()
+    print("Forja PBR: material", BASE, "creado desde", d)
+
+if __name__ == "__main__":
+    main()
+`}
+
+let exporting=false;
 async function exportZip(){
-  const N=+$('expRes').value,dx=$('normFmt').value==='dx';
-  toast(`Generando mapas a ${N}×${N}…`);$('hudStatus').textContent=`Exportando ${N}²…`;$('hudStatus').classList.add('busy');
-  let maps=MAPSOUT;
-  if(!maps||maps.albedo.width!==N){const my=GEN;maps=await generate(S,N,()=>false);if(!maps){toast('No se pudo generar');return}}
-  const base=slug(),list=[['albedo','albedo'],['normal',dx?'normal_dx':'normal_gl'],['height','height'],['roughness','roughness'],['metallic','metallic'],['ao','ao'],['emissive','emissive'],['orm','orm']];
-  const files=[];
-  for(const [k,suffix] of list){const c=k==='normal'&&dx?flipNormal(maps.normal):maps[k];const b=await toBlob(c);files.push({name:`${base}_${suffix}.png`,data:new Uint8Array(await b.arrayBuffer())});await tick()}
-  const meta={generador:'Forja PBR',resolucion:N,normal:dx?'DirectX':'OpenGL',material:S.preset>=0?PRESETS[S.preset].n:'Personalizado',parametros:S};
-  files.push({name:`${base}_material.json`,data:new TextEncoder().encode(JSON.stringify(meta,null,2))});
-  $('hudStatus').classList.remove('busy');$('hudStatus').textContent=`${VIEW.work}×${VIEW.work}`;
-  await saveFile(`${base}_${N}.zip`,makeZip(files))}
+  if(exporting)return;exporting=true;
+  const N=+$('expRes').value,dx=$('normFmt').value==='dx',base=baseName(),stream=typeof CompressionStream!=='undefined',hud=$('hudStatus'),hasE=S.lights>0;
+  try{
+    if(!stream&&N>4096){toast('La exportación 8K necesita Chrome, Edge o Firefox actualizados.');return}
+    hud.classList.add('busy');const prog=p=>{hud.textContent=`Exportando ${N}² · ${Math.round(p*100)}%`};prog(0);
+    toast(`Generando mapas a ${N}×${N}…`);
+    const order=['albedo','normal',...(dx?['normal_gl']:[]),'height','roughness','metallic','ao','emissive','orm'],files=[];
+    if(stream){const out=await generate(S,N,()=>false,{sink:pngSink(N,dx),onProgress:prog});
+      for(const k of order)files.push({name:`${base}_${k}.png`,data:out[k]})}
+    else{const out=await generate(S,N,()=>false,{onProgress:prog});
+      for(const k of order){const c=k==='normal'&&dx?flipNormal(out.normal):out[k==='normal_gl'?'normal':k];
+        files.push({name:`${base}_${k}.png`,data:new Uint8Array(await (await toBlob(c)).arrayBuffer())});await tick()}}
+    hud.textContent=`Empaquetando ${N}²…`;
+    const meta={generador:'Forja PBR',semilla:S.seed,resolucion:N,normal:dx?'DirectX (Y−); normal_gl es la versión OpenGL para el glTF':'OpenGL (Y+)',
+      altura:stream?'PNG 16 bits':'PNG 8 bits',orm:'R = oclusión, G = rugosidad, B = metálico',material:S.preset>=0?PRESETS[S.preset].n:'Personalizado',parametros:S};
+    files.push({name:`${base}.gltf`,data:enc8(makeGltf(base,dx,hasE))});
+    files.push({name:`${base}_cinema4d.py`,data:enc8(makeC4D(base,dx,hasE))});
+    files.push({name:`${base}_material.json`,data:enc8(JSON.stringify(meta,null,2))});
+    await saveFile(`${base}.zip`,makeZip(files));
+  }catch(e){console.error(e);toast('La exportación falló ('+(e&&e.message||e)+'). Prueba una resolución menor.')}
+  finally{exporting=false;hud.classList.remove('busy');hud.textContent=`${VIEW.work}×${VIEW.work} · listo`}
+}
 async function downloadOne(k){if(!MAPSOUT)return;const dx=$('normFmt').value==='dx';const c=k==='normal'&&dx?flipNormal(MAPSOUT.normal):MAPSOUT[k];
-  await saveFile(`${slug()}_${k==='normal'?(dx?'normal_dx':'normal_gl'):k}_${c.width}.png`,await toBlob(c))}
+  await saveFile(`${baseName()}_${k}.png`,await toBlob(c))}
 
 /* ============================ estado ============================ */
 function saveState(){try{localStorage.setItem('forja-pbr',JSON.stringify({S,VIEW:{shape:VIEW.shape,env:VIEW.env,tiling:VIEW.tiling,work:VIEW.work}}))}catch(e){}}
