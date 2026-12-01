@@ -780,9 +780,12 @@ async function exportPNG(){
   toast('Exportando '+pw+'×'+ph+'…');
   await ensureFonts();
   const off=document.createElement('canvas');renderTo(off,pw,ph);
-  off.toBlob(b=>{
-    const url=URL.createObjectURL(b),a=document.createElement('a');a.href=url;a.download=`interfaz-${S.seed}-${pw}x${ph}.png`;
-    try{a.click()}catch(e){}
+  off.toBlob(async b=>{
+    const name=`interfaz-${S.seed}-${pw}x${ph}.png`,url=URL.createObjectURL(b);
+    // dentro de un artifact de claude.ai la descarga pasa por la capacidad "downloads"
+    const dl=window.claude?.use?await window.claude.use('downloads').catch(()=>null):null;
+    if(dl){try{await dl.save({filename:name,data:b});toast('PNG guardado');return}catch(e){if(e&&e.code==='declined'){toast('Descarga cancelada');return}}}
+    const a=document.createElement('a');a.href=url;a.download=name;try{a.click()}catch(e){}
     document.getElementById('modalImg').src=url;document.getElementById('modal').hidden=false;toast('PNG exportado');
   },'image/png');
 }
