@@ -76,6 +76,11 @@ canvas#cv{max-width:100%;max-height:100%;box-shadow:0 20px 60px rgba(0,0,0,.35);
 .history img:hover{border-color:var(--text)}
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:var(--text);color:var(--panel);padding:8px 14px;font-size:11px;letter-spacing:.2em;text-transform:uppercase;opacity:0;transition:opacity .25s;pointer-events:none;z-index:9}
 .toast.on{opacity:1}
+.modal{position:fixed;inset:0;background:rgba(10,10,9,.82);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px 16px;z-index:8}
+.modal[hidden]{display:none}
+.modal img{max-width:min(92vw,900px);max-height:76vh;border:1px solid #444;background:#222}
+.modal p{margin:0;color:#e6e4dc;font-size:11px;letter-spacing:.16em;text-transform:uppercase;text-align:center}
+.modal .mrow{display:flex;gap:8px}
 @media (max-width:820px){
   body{overflow:auto}
   .app{grid-template-columns:1fr;height:auto}
@@ -118,6 +123,11 @@ canvas#cv{max-width:100%;max-height:100%;box-shadow:0 20px 60px rgba(0,0,0,.35);
   </main>
 </div>
 <div class="toast" id="toast"></div>
+<div class="modal" id="modal" hidden>
+  <img id="modalImg" alt="Imagen exportada">
+  <p id="modalTxt">Si la descarga no empezó, haz clic derecho (o mantén pulsado) sobre la imagen y elige «Guardar imagen».</p>
+  <div class="mrow"><button id="modalClose">Cerrar</button></div>
+</div>
 
 <script>
 /* =========================================================
@@ -770,16 +780,22 @@ async function exportPNG(){
   toast('Exportando '+pw+'×'+ph+'…');
   await ensureFonts();
   const off=document.createElement('canvas');renderTo(off,pw,ph);
-  off.toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=`interfaz-${S.seed}-${pw}x${ph}.png`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);toast('PNG exportado')},'image/png');
+  off.toBlob(b=>{
+    const url=URL.createObjectURL(b),a=document.createElement('a');a.href=url;a.download=`interfaz-${S.seed}-${pw}x${ph}.png`;
+    try{a.click()}catch(e){}
+    document.getElementById('modalImg').src=url;document.getElementById('modal').hidden=false;toast('PNG exportado');
+  },'image/png');
 }
 
 document.getElementById('btnGen').onclick=generate;
+document.getElementById('modalClose').onclick=()=>{const m=document.getElementById('modal'),i=document.getElementById('modalImg');m.hidden=true;URL.revokeObjectURL(i.src)};
 document.getElementById('btnRand').onclick=randomizeAll;
 document.getElementById('btnExp').onclick=exportPNG;
 document.getElementById('btnLink').onclick=()=>{saveHash();navigator.clipboard?.writeText(location.href).then(()=>toast('Enlace copiado'),()=>toast('No se pudo copiar'))};
 document.getElementById('seed').oninput=e=>{S.seed=e.target.value||'0';draw()};
 window.addEventListener('keydown',e=>{
   if(e.target.matches('input[type=text],select'))return;
+  if(e.key==='Escape'){document.getElementById('modal').hidden=true;return}
   if(e.code==='Space'){e.preventDefault();generate()}
   else if(e.key==='r'||e.key==='R')randomizeAll();
   else if(e.key==='e'||e.key==='E')exportPNG();
